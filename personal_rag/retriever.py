@@ -1,6 +1,6 @@
 from langchain_chroma import Chroma
 from langchain_ollama import OllamaEmbeddings
-from personal_rag.config import DB_DIR, EMBED_MODEL, TOP_K
+from personal_rag.config import COLLECTION_NAME, DB_DIR, EMBED_MODEL, TOP_K
 
 
 def get_vectorstore() -> Chroma:
@@ -15,7 +15,7 @@ def get_vectorstore() -> Chroma:
     vectorstore = Chroma(
         persist_directory=str(DB_DIR),
         embedding_function=embeddings,
-        collection_name="personal_rag",
+        collection_name=COLLECTION_NAME,
     )
     return vectorstore
 

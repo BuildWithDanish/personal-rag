@@ -10,7 +10,7 @@ EMBED_MODEL = "nomic-embed-text"
 LLM_MODEL = "llama3.2:3b"
 
 # Vector DB
-COLLECTION_NAME = "personal_rag"
+COLLECTION_NAME = "my_personal_rag"
 
 # Chunking
 CHUNK_SIZE = 500

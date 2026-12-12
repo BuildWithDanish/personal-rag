@@ -33,13 +33,16 @@ from personal_rag.config import (
 )
 
 
+class IngestionError(RuntimeError):
+    """Raised when documents cannot be indexed successfully."""
+
+
 # ---------------------------------------------------------------
 # Step 1: File discovery
 # ---------------------------------------------------------------
 def discover_files() -> list[Path]:
     if not DOCS_DIR.exists():
-        print(f"[ERROR] Folder Does not exist: {DOCS_DIR}")
-        return []
+        raise IngestionError(f"Documents folder does not exist: {DOCS_DIR}")
 
     files = []
     for f in sorted(DOCS_DIR.iterdir()):
@@ -145,13 +148,11 @@ def get_embeddings() -> OllamaEmbeddings:
         print("Step6" + str(vectors))
     except Exception as e:
         msg = str(e).lower()
-        print("\n[ERROR] Embedding fail hui.")
         if "not found" in msg:
-            print(f"  -> Model pull karo:  ollama pull {EMBED_MODEL}")
+            detail = f"Embedding model '{EMBED_MODEL}' was not found. Run: ollama pull {EMBED_MODEL}"
         else:
-            print("  -> Ollama chal raha hai? App kholo ya `ollama serve` chalao.")
-        print(f"  Detail: {e}")
-        sys.exit(1)
+            detail = f"Could not connect to Ollama. Ensure it is running with `ollama serve`. Details: {e}"
+        raise IngestionError(detail) from e
 
     return embeddings
 
@@ -161,10 +162,11 @@ def reset_db() -> None:
     if DB_DIR.exists():
         try:
             shutil.rmtree(DB_DIR)
-        except PermissionError:
-            print("[ERROR] chroma_db/ delete nahi ho paya.")
-            print("  -> Streamlit/chat app band karo, phir dobara chalao.")
-            sys.exit(1)
+        except OSError as e:
+            raise IngestionError(
+                f"Could not clear the vector database at {DB_DIR}. "
+                "Close other app connections and try again."
+            ) from e
 
 
 def store_chunks(chunks: list[Document], embeddings: OllamaEmbeddings) -> Chroma:
@@ -191,6 +193,11 @@ def verify(db: Chroma, expected: int):
     stored = len(db.get()["ids"])
     status = "OK" if stored == expected else "MISMATCH"
     print(f"\n[VERIFY] Chunks in DB: {stored} (expected {expected}) -> {status}")
+    if stored != expected:
+        raise IngestionError(
+            f"Vector database contains {stored} chunks; expected {expected}. "
+            "The document sync did not complete."
+        )
 
     results = db.similarity_search("What are my skills?", k=1)
     if results:
@@ -203,18 +210,24 @@ def verify(db: Chroma, expected: int):
 # ---------------------------------------------------------------
 # main
 # ---------------------------------------------------------------
-def main() -> None:
+def main() -> int:
     files = discover_files()
     if not files:
-        print(f"Koi supported file nahi mili. Files yahan rakho: {DOCS_DIR}")
-        return
+        raise IngestionError(
+            f"No supported documents found in {DOCS_DIR}. "
+            f"Supported file types: {', '.join(sorted(SUPPORTED))}."
+        )
 
     docs = load_documents(files)
     if not docs:
-        print("Kisi file se text nahi nikla. Ingestion ruk gaya.")
-        return
+        raise IngestionError(
+            "No text could be extracted from the uploaded documents. "
+            "Check that the files are readable and PDFs contain selectable text."
+        )
 
     chunks = split_documents(docs)
+    if not chunks:
+        raise IngestionError("No text chunks were created from the documents.")
     print(f"\nFiles: {len(files)} | Sections: {len(docs)} | Chunks: {len(chunks)}")
 
     embeddings = get_embeddings()
@@ -223,7 +236,12 @@ def main() -> None:
 
     verify(db, expected=len(chunks))
     print(f"\nDone. DB saved at: {DB_DIR}")
+    return len(chunks)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except IngestionError as e:
+        print(f"[ERROR] {e}", file=sys.stderr)
+        sys.exit(1)
