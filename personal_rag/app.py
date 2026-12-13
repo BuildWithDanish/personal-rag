@@ -52,6 +52,32 @@ st.markdown(
         color: #34d399;
         border: 1px solid rgba(16, 185, 129, 0.3);
     }
+    div[class*="st-key-user-bubble-"] {
+        width: fit-content;
+        max-width: min(78%, 44rem);
+        margin-left: auto;
+        padding: 0.72rem 1rem 1.5rem 1rem;
+        background-color: rgba(128, 128, 128, 0.2);
+        border: 1px solid rgba(128, 128, 128, 0.18);
+        border-radius: 1.2rem;
+    }
+    div[class*="st-key-user-bubble-"] p:last-child {
+        margin-bottom: 0;
+    }
+    .st-key-chat-prompt textarea {
+        min-height: 0.8rem;
+        padding: 0.25rem 1rem;
+        border-radius: 1.8rem;
+        border-color: rgba(128, 128, 128, 0.28);
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.07);
+    }
+    .st-key-chat-prompt textarea:focus {
+        border-color: var(--primary-color);
+        box-shadow: 0 0 0 1px var(--primary-color);
+    }
+    .st-key-chat-prompt button {
+        border-radius: 50%;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -102,6 +128,12 @@ def render_sources_and_badge(route: str, sources: list[str]):
         st.markdown(f"<div style='margin-top: 6px;'>{pills_html}</div>", unsafe_allow_html=True)
 
 
+def render_user_message(content: str, message_index: int):
+    """Render a compact user bubble aligned to the right."""
+    with st.container(key=f"user-bubble-{message_index}"):
+        st.markdown(content)
+
+
 # Initialize session state
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -118,7 +150,7 @@ if "bot" not in st.session_state:
 
 # Sidebar: Upload docs, inspect indexed files, and clear chat
 with st.sidebar:
-    st.title("🧠 PersonalRAG")
+    st.title("PersonalRAG")
     st.caption("Private, local-first AI assistant powered by your personal documents.")
 
     st.divider()
@@ -144,10 +176,13 @@ with st.sidebar:
         if saved_names:
             st.info(
                 f"Saved {len(saved_names)} file(s) to `data/docs/`. "
-                "Click **Refresh Docs** at the top to embed them."
+                "Click **Refresh Docs** to embed them."
             )
+    if st.button("🔄 Refresh Docs", help="Embed and store new or updated files from data/docs/", use_container_width=True):
+            run_reingestion()
 
     st.divider()
+
     st.subheader("📁 Files in data/docs/")
     if DOCS_DIR.exists():
         files = [f.name for f in sorted(DOCS_DIR.iterdir()) if f.is_file() and not f.name.startswith(".")]
@@ -174,12 +209,8 @@ with st.sidebar:
 # Top Header Bar with Refresh / Re-index Button
 header_col, refresh_col = st.columns([3, 1.3], vertical_alignment="center")
 with header_col:
-    st.markdown("### 🧠 PersonalRAG")
+    st.markdown("###  PersonalRAG")
     st.caption("Ask anything about your resume, projects, skills, or notes — 100% offline.")
-
-with refresh_col:
-    if st.button("🔄 Refresh Docs", help="Embed and store new or updated files from data/docs/", use_container_width=True):
-        run_reingestion()
 
 # Guardrail if Vector DB hasn't been created yet
 if st.session_state.bot is None:
@@ -205,27 +236,34 @@ if not st.session_state.messages:
 
 
 # Render existing chat history
-for msg in st.session_state.messages:
-    with st.chat_message(msg["role"]):
-        if msg["role"] == "assistant":
+for message_index, msg in enumerate(st.session_state.messages):
+    if msg["role"] == "user":
+        render_user_message(msg["content"], message_index)
+    else:
+        with st.chat_message("assistant", avatar=":material/smart_toy:"):
+            st.caption("PersonalRAG")
             render_sources_and_badge(msg.get("route", "CHAT"), msg.get("sources", []))
-        st.markdown(msg["content"])
+            st.markdown(msg["content"])
 
 
 # Accept user input (either from chat box or starter prompt button)
-user_prompt = st.chat_input("Ask a question about your documents...")
+user_prompt = st.chat_input(
+    "Ask a question about your documents...",
+    key="chat-prompt",
+)
 if st.session_state.pending_prompt:
     user_prompt = st.session_state.pending_prompt
     st.session_state.pending_prompt = None
 
 if user_prompt:
     # 1. Display & store user message
+    message_index = len(st.session_state.messages)
     st.session_state.messages.append({"role": "user", "content": user_prompt})
-    with st.chat_message("user"):
-        st.markdown(user_prompt)
+    render_user_message(user_prompt, message_index)
 
     # 2. Assistant response with Claude/ChatGPT-style live thinking/searching status
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar=":material/smart_toy:"):
+        st.caption("PersonalRAG")
         route = "CHAT"
         sources = []
 

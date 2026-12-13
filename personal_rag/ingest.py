@@ -10,7 +10,6 @@ Run (project root se):
 
 import hashlib
 import re
-import shutil
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -157,25 +156,15 @@ def get_embeddings() -> OllamaEmbeddings:
     return embeddings
 
 
-def reset_db() -> None:
-    """Option A: har run par purani DB delete -> duplicates nahi banenge."""
-    if DB_DIR.exists():
-        try:
-            shutil.rmtree(DB_DIR)
-        except OSError as e:
-            raise IngestionError(
-                f"Could not clear the vector database at {DB_DIR}. "
-                "Close other app connections and try again."
-            ) from e
-
-
 def store_chunks(chunks: list[Document], embeddings: OllamaEmbeddings) -> Chroma:
-    reset_db()
     db = Chroma(
         collection_name=COLLECTION_NAME,
         embedding_function=embeddings,
         persist_directory=str(DB_DIR),
     )
+
+    existing_ids = set(db.get(include=[])["ids"])
+    current_ids = {c.metadata["chunk_id"] for c in chunks}
 
     total = len(chunks)
     for start in range(0, total, EMBED_BATCH_SIZE):
@@ -183,6 +172,11 @@ def store_chunks(chunks: list[Document], embeddings: OllamaEmbeddings) -> Chroma
         ids = [c.metadata["chunk_id"] for c in batch]
         db.add_documents(batch, ids=ids)
         print(f"  Embedded {min(start + EMBED_BATCH_SIZE, total)}/{total}")
+
+    stale_ids = sorted(existing_ids - current_ids)
+    for start in range(0, len(stale_ids), EMBED_BATCH_SIZE):
+        db.delete(ids=stale_ids[start : start + EMBED_BATCH_SIZE])
+
     return db
 
 
@@ -190,7 +184,7 @@ def store_chunks(chunks: list[Document], embeddings: OllamaEmbeddings) -> Chroma
 # Step 8: Verification
 # ---------------------------------------------------------------
 def verify(db: Chroma, expected: int):
-    stored = len(db.get()["ids"])
+    stored = len(db.get(include=[])["ids"])
     status = "OK" if stored == expected else "MISMATCH"
     print(f"\n[VERIFY] Chunks in DB: {stored} (expected {expected}) -> {status}")
     if stored != expected:

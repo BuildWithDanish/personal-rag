@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from streamlit.testing.v1 import AppTest
 
@@ -9,6 +9,28 @@ from personal_rag import config, ingest
 
 
 class AppRefreshTests(unittest.TestCase):
+    def test_chat_renders_user_bubble_and_keyed_chat_input(self):
+        app_path = Path(__file__).parents[1] / "personal_rag" / "app.py"
+        bot = Mock()
+        bot.chat_history = []
+
+        with patch("personal_rag.chat.PersonalRAGChat", return_value=bot):
+            app = AppTest.from_file(str(app_path))
+            app.session_state["messages"] = [
+                {"role": "user", "content": "Question from the user"},
+                {
+                    "role": "assistant",
+                    "content": "Answer from PersonalRAG",
+                    "route": "CHAT",
+                    "sources": [],
+                },
+            ]
+            app = app.run()
+
+        self.assertFalse(app.exception)
+        self.assertIsNotNone(app.get_by_key("user-bubble-0"))
+        self.assertIsNotNone(app.get_by_key("chat-prompt"))
+
     def test_upload_saves_file_to_the_configured_documents_directory(self):
         app_path = Path(__file__).parents[1] / "personal_rag" / "app.py"
         with tempfile.TemporaryDirectory() as temp_dir:
